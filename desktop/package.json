@@ -4,7 +4,10 @@
   "version": "1.0.0",
   "description": "Powstania — Polska i Ukraina 1648–1944",
   "main": "main.js",
-  "author": "kovalovkirill03-coder",
+  "author": {
+    "name": "kovalovkirill03-coder",
+    "email": "249680201+kovalovkirill03-coder@users.noreply.github.com"
+  },
   "license": "UNLICENSED",
   "scripts": {
     "prepare-web": "node -e \"const fs=require('fs');fs.rmSync('app',{recursive:true,force:true});fs.cpSync('../web','app',{recursive:true})\"",
@@ -17,11 +20,34 @@
   },
   "build": {
     "appId": "pl.powstania.game",
-    "files": ["main.js", "app/**/*"],
+    "files": [
+      "main.js",
+      "app/**/*"
+    ],
     "icon": "app/icons/icon-512.png",
-    "directories": { "output": "dist" },
-    "win": { "target": ["nsis", "portable"] },
-    "mac": { "target": ["dmg"], "category": "public.app-category.strategy-games" },
-    "linux": { "target": ["AppImage", "deb"], "category": "Game" }
-  }
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.strategy-games"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Game",
+      "maintainer": "kovalovkirill03-coder"
+    }
+  },
+  "homepage": "https://github.com/kovalovkirill03-coder/powstania"
 }
