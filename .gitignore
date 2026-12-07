@@ -1,0 +1,12 @@
+node_modules/
+desktop/app/
+desktop/dist/
+android/.gradle/
+android/build/
+android/app/build/
+android/app/src/main/assets/
+android/local.properties
+*.apk
+*.jks
+*.keystore
+.env

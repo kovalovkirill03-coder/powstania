@@ -1,0 +1,17 @@
+{
+  "name": "Powstania — Polska i Ukraina",
+  "short_name": "Powstania",
+  "description": "Strategia czasu rzeczywistego o powstaniach w Polsce i na Ukrainie 1648–1944",
+  "lang": "pl",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#1c1712",
+  "theme_color": "#1c1712",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
