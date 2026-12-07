@@ -1,4 +1,4 @@
-import json
+import json, os
 from shapely.geometry import shape, box, mapping
 NE=os.path.expanduser(os.environ.get('NE_SRC', '~/Documents/Komandir/ne-src/'))
 B=box(13.5,43.8,40.5,55.6)
