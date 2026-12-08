@@ -54,18 +54,79 @@ function proj(bb, W, H) {
   const ox = (W - (lo1 - lo0) * k * s) / 2, oy = (H - (la1 - la0) * s) / 2;
   return (lat, lon) => [ox + (lon - lo0) * k * s, oy + (la1 - lat) * s];
 }
-function drawGeo(c, P, W, H, hl) {
-  const bg = c.createRadialGradient(W / 2, H / 2, 10, W / 2, H / 2, Math.max(W, H) * .7); bg.addColorStop(0, '#d9c9a0'); bg.addColorStop(1, '#a8946a');
-  c.fillStyle = '#8fa4a8'; c.fillRect(0, 0, W, H);
-  for (const [iso, polys] of Object.entries(GEO.c)) {
-    const on = hl.includes(iso);
-    c.fillStyle = on ? bg : '#b8ab8a'; c.strokeStyle = on ? '#5a4020' : '#7a6a4a'; c.lineWidth = on ? 1.6 : .8;
-    for (const poly of polys) { c.beginPath(); poly.forEach(([lo, la], i) => { const [x, y] = P(la, lo); i ? c.lineTo(x, y) : c.moveTo(x, y); }); c.closePath(); c.fill(); c.stroke(); }
+function drawGeo(c, P, W, H, hl, opt) {
+  opt = opt || {};
+  // sea
+  const sea = c.createLinearGradient(0, 0, 0, H); sea.addColorStop(0, '#24506e'); sea.addColorStop(1, '#173a54');
+  c.fillStyle = sea; c.fillRect(0, 0, W, H);
+  c.strokeStyle = 'rgba(200,230,255,.18)'; c.lineWidth = 1;
+  for (let i = 0; i < W * H / 9000; i++) { const x = hash2(i, 7, 3) * W, y = hash2(i, 8, 3) * H; c.beginPath(); c.arc(x, y, 4, Math.PI * 1.15, Math.PI * 1.85); c.stroke(); }
+  // land
+  const land = new Path2D(), hot = new Path2D();
+  for (const [iso, polys] of Object.entries(GEO.c)) for (const poly of polys) {
+    const pp = new Path2D(); poly.forEach(([lo, la], i) => { const [x, y] = P(la, lo); i ? pp.lineTo(x, y) : pp.moveTo(x, y); }); pp.closePath();
+    land.addPath(pp); if (hl.includes(iso)) hot.addPath(pp);
   }
-  c.strokeStyle = '#4a7a9a'; c.lineWidth = 1.3;
-  for (const l of GEO.r) { c.beginPath(); l.forEach(([lo, la], i) => { const [x, y] = P(la, lo); i ? c.lineTo(x, y) : c.moveTo(x, y); }); c.stroke(); }
-  // paper grain
-  c.fillStyle = 'rgba(60,40,10,.05)'; for (let i = 0; i < 400; i++) c.fillRect(hash2(i, 1, 5) * W, hash2(i, 2, 5) * H, 2, 2);
+  c.save(); c.shadowColor = 'rgba(0,0,0,.55)'; c.shadowBlur = 10; c.fillStyle = '#5f7a38'; c.fill(land); c.restore();
+  c.save(); c.clip(land);
+  c.fillStyle = c.createPattern(groundPattern('#6a8a3e', 11, false), 'repeat'); c.fillRect(0, 0, W, H);
+  // shore sand
+  c.strokeStyle = 'rgba(214,196,140,.55)'; c.lineWidth = 5; c.stroke(land);
+  c.restore();
+  // scenery inside the land: forests, hills, Carpathian mountains
+  const props = [], step = Math.max(26, Math.min(W, H) / 22);
+  for (let gy = -step; gy < H + step; gy += step * .8) for (let gx = -step; gx < W + step; gx += step) {
+    const x = gx + (hash2(gx | 0, gy | 0, 1) - .5) * step * .9 + ((gy / step | 0) % 2) * step / 2, y = gy + (hash2(gx | 0, gy | 0, 2) - .5) * step * .7;
+    if (!c.isPointInPath(land, x, y)) continue;
+    const r = hash2(gx | 0, gy | 0, 3), v = (hash2(gx | 0, gy | 0, 4) * 8) | 0;
+    const ll = opt.inv ? opt.inv(x, y) : null, mtn = ll && ll[0] < 49.7 && ll[0] > 47 && ll[1] > 18.8 && ll[1] < 26.5;
+    if (mtn && r < .75) props.push({ x, y, t: 'mtn', v, s: 1.1 + r * .6 });
+    else if (r < .28) { for (let i = 0; i < 3; i++) props.push({ x: x + (hash2(i, v, 5) - .5) * step * .6, y: y + (hash2(i, v, 6) - .5) * step * .4, t: hash2(i, v, 7) < .45 ? 'pine' : 'oak', v: (v + i) % 8, s: .8 + hash2(i, v, 8) * .3 }); }
+    else if (r < .40) props.push({ x, y, t: 'hill', v, s: 1 });
+  }
+  props.sort((p, q) => p.y - q.y);
+  const k = step / 26;
+  for (const p of props) {
+    if (p.t === 'mtn') { const w = 40 * k * p.s, h = w * 26 / 40; c.drawImage(mountainSprite(p.v, p.v % 3 === 0), p.x - w / 2, p.y - h * .92, w, h); }
+    else if (p.t === 'hill') { const w = 30 * k, h = w * 14 / 30; c.drawImage(hillSprite(p.v, false), p.x - w / 2, p.y - h, w, h); }
+    else { const w = 15 * k * p.s, h = w * 30 / 22; c.drawImage(treeSprite(p.t, false, p.v), p.x - w / 2, p.y - h * .93, w, h); }
+  }
+  // rivers
+  for (const l of GEO.r) { const pp = new Path2D(); l.forEach(([lo, la], i) => { const [x, y] = P(la, lo); i ? pp.lineTo(x, y) : pp.moveTo(x, y); });
+    c.lineCap = 'round'; c.lineJoin = 'round'; c.strokeStyle = '#1e3e58'; c.lineWidth = 4.6; c.stroke(pp); c.strokeStyle = '#3f7ea8'; c.lineWidth = 3; c.stroke(pp); c.strokeStyle = 'rgba(190,225,250,.5)'; c.lineWidth = 1; c.stroke(pp); }
+  // shroud over foreign lands (land minus ours, even-odd)
+  const shroud = new Path2D(); shroud.addPath(land); shroud.addPath(hot);
+  c.fillStyle = 'rgba(12,16,24,.45)'; c.fill(shroud, 'evenodd');
+  c.strokeStyle = 'rgba(30,18,6,.8)'; c.lineWidth = 3.4; c.stroke(hot);
+  c.setLineDash([6, 4]); c.strokeStyle = '#e0b848'; c.lineWidth = 1.6; c.stroke(hot); c.setLineDash([]);
+  // vignette
+  const vg = c.createRadialGradient(W / 2, H / 2, Math.min(W, H) * .35, W / 2, H / 2, Math.max(W, H) * .75); vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.45)');
+  c.fillStyle = vg; c.fillRect(0, 0, W, H);
+}
+function projInv(bb, W, H) {
+  const [lo0, la0, lo1, la1] = bb, k = Math.cos((la0 + la1) / 2 * Math.PI / 180);
+  const sx = W / ((lo1 - lo0) * k), sy = H / (la1 - la0), s = Math.min(sx, sy);
+  const ox = (W - (lo1 - lo0) * k * s) / 2, oy = (H - (la1 - la0) * s) / 2;
+  return (x, y) => [la1 - (y - oy) / s, lo0 + (x - ox) / (k * s)];
+}
+// parchment ribbon label
+function ribbon(c, txt, x, y, size, bold) {
+  c.font = `${bold ? 'bold ' : ''}${size}px Georgia,serif`; const w = c.measureText(txt).width + 14, h = size + 7;
+  c.fillStyle = 'rgba(0,0,0,.35)'; c.fillRect(x - w / 2 + 2, y - h / 2 + 2, w, h);
+  const g = c.createLinearGradient(0, y - h / 2, 0, y + h / 2); g.addColorStop(0, '#f2e2b4'); g.addColorStop(1, '#c8ae74');
+  c.fillStyle = g; c.beginPath(); c.moveTo(x - w / 2 - 5, y - h / 2); c.lineTo(x + w / 2 + 5, y - h / 2); c.lineTo(x + w / 2, y); c.lineTo(x + w / 2 + 5, y + h / 2); c.lineTo(x - w / 2 - 5, y + h / 2); c.lineTo(x - w / 2, y); c.closePath(); c.fill();
+  c.strokeStyle = '#5a3a14'; c.lineWidth = 1; c.stroke();
+  c.fillStyle = '#2a1806'; c.textAlign = 'center'; c.fillText(txt, x, y + size * .36); c.textAlign = 'left';
+}
+// HoMM-like movement arrows along a segment
+function arrows(c, x0, y0, x1, y1, col) {
+  const d = Math.hypot(x1 - x0, y1 - y0), n = Math.floor((d - 30) / 15), a = Math.atan2(y1 - y0, x1 - x0);
+  for (let i = 1; i <= n; i++) {
+    const t = (i * 15 + 8) / d, x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t;
+    c.save(); c.translate(x, y); c.rotate(a);
+    c.beginPath(); c.moveTo(-5, -5); c.lineTo(2, 0); c.lineTo(-5, 5); c.lineTo(-2.4, 0); c.closePath();
+    c.fillStyle = col; c.fill(); c.strokeStyle = 'rgba(0,0,0,.75)'; c.lineWidth = 1; c.stroke(); c.restore();
+  }
 }
 function fitCanvas(cv) { const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight; cv.width = W * dpr; cv.height = H * dpr; const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); return [c, W, H]; }
 
@@ -73,9 +134,9 @@ function fitCanvas(cv) { const dpr = window.devicePixelRatio || 1, W = cv.client
 function drawMenu() {
   labels();
   const cv = $('menuMap'); const [c, W, H] = fitCanvas(cv);
-  const P = proj([14, 44.3, 40.3, 55], W, H); drawGeo(c, P, W, H, ['POL', 'UKR']);
+  const P = proj([14, 44.3, 40.3, 55], W, H); drawGeo(c, P, W, H, ['POL', 'UKR'], { inv: projInv([14, 44.3, 40.3, 55], W, H) });
   c.fillStyle = '#7a1a1a';
-  for (const cp of CAMPAIGNS) for (const b of cp.battles) { const [x, y] = P(b.ll[0], b.ll[1]); c.beginPath(); c.arc(x, y, 3, 0, 7); c.fill(); }
+  for (const cp of CAMPAIGNS) for (const b of cp.battles) { const [x, y] = P(b.ll[0], b.ll[1]); c.drawImage(bannerSprite(cp.flagP.join(','), false), x - 5, y - 17, 12, 17); }
 }
 $('bCamp').onclick = () => show('camps'); $('bEncy').onclick = () => { CUR = null; show('ency'); }; $('bHelp').onclick = () => show('help'); $('bSet').onclick = () => show('settings');
 
@@ -112,23 +173,37 @@ function drawCmap() {
   const cv = $('cmapCv'); const [c, W, H] = fitCanvas(cv);
   let lo0 = 99, la0 = 99, lo1 = -99, la1 = -99; for (const b of cp.battles) { lo0 = Math.min(lo0, b.ll[1]); lo1 = Math.max(lo1, b.ll[1]); la0 = Math.min(la0, b.ll[0]); la1 = Math.max(la1, b.ll[0]); }
   const mlo = (lo0 + lo1) / 2, mla = (la0 + la1) / 2, slo = Math.max(3.2, (lo1 - lo0) * 1.5), sla = Math.max(2, (la1 - la0) * 1.5);
-  const P = proj([mlo - slo / 2, mla - sla / 2, mlo + slo / 2, mla + sla / 2], W, H);
-  drawGeo(c, P, W, H, cp.region === 'UA' ? ['UKR'] : ['POL']);
-  // cities for orientation
-  c.font = '12px Georgia'; c.fillStyle = '#3a2a10';
-  for (const [n, la, lo] of CITIES) { const [x, y] = P(la, lo); if (x < 0 || y < 0 || x > W || y > H) continue; c.fillRect(x - 2, y - 2, 4, 4); c.fillText(n[LANG] || n.pl, x + 5, y - 3); }
-  // path
-  c.strokeStyle = 'rgba(120,20,20,.6)'; c.lineWidth = 2.5; c.setLineDash([7, 6]); c.beginPath();
-  cp.battles.forEach((b, i) => { const [x, y] = P(b.ll[0], b.ll[1]); i ? c.lineTo(x, y) : c.moveTo(x, y); }); c.stroke(); c.setLineDash([]);
+  const BB = [mlo - slo / 2, mla - sla / 2, mlo + slo / 2, mla + sla / 2], P = proj(BB, W, H);
+  drawGeo(c, P, W, H, cp.region === 'UA' ? ['UKR'] : ['POL'], { inv: projInv(BB, W, H) });
+  const fP = cp.flagP.join(','), fE = cp.flagE.join(',');
+  // towns for orientation
+  for (const [n, la, lo] of CITIES) { const [x, y] = P(la, lo); if (x < 20 || y < 30 || x > W - 20 || y > H - 10) continue;
+    c.drawImage(townSprite(false, null), x - 14, y - 24, 28, 25); c.font = 'italic 12px Georgia,serif'; c.fillStyle = '#f4e8c8'; c.strokeStyle = 'rgba(20,12,4,.85)'; c.lineWidth = 3; c.textAlign = 'center'; c.strokeText(n[LANG] || n.pl, x, y + 13); c.fillText(n[LANG] || n.pl, x, y + 13); c.textAlign = 'left'; }
+  // road between battlefields, green arrows on the stretch you can march now
+  const pts = cp.battles.map(b => P(b.ll[0], b.ll[1]));
+  c.lineCap = 'round'; c.lineJoin = 'round';
+  c.strokeStyle = 'rgba(40,24,8,.75)'; c.lineWidth = 9; c.beginPath(); pts.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); c.stroke();
+  c.strokeStyle = '#b8945a'; c.lineWidth = 6; c.stroke(); c.strokeStyle = 'rgba(255,235,190,.35)'; c.lineWidth = 1.5; c.setLineDash([3, 6]); c.stroke(); c.setLineDash([]);
+  let nextI = cp.battles.findIndex((b, i) => unlocked(cp, i) && !st.done[b.id]);
+  if (nextI > 0) arrows(c, pts[nextI - 1][0], pts[nextI - 1][1], pts[nextI][0], pts[nextI][1], '#4ad04a');
+  for (let i = Math.max(1, nextI + 1); nextI >= 0 && i < pts.length; i++) arrows(c, pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], 'rgba(200,60,50,.75)');
   cmapHit = [];
+  const frame = ((performance.now() / 400) | 0) % 2;
   cp.battles.forEach((b, i) => {
-    const [x, y] = P(b.ll[0], b.ll[1]); const d = st.done[b.id], un = unlocked(cp, i);
-    c.fillStyle = d ? (d.won ? '#3a7a2a' : '#7a3a2a') : un ? '#c8962a' : '#6a6050'; c.strokeStyle = '#1a1208'; c.lineWidth = 2;
-    c.beginPath(); c.arc(x, y, 13, 0, 7); c.fill(); c.stroke();
-    c.fillStyle = '#fff'; c.font = 'bold 13px Georgia'; c.textAlign = 'center'; c.fillText(i + 1, x, y + 4.5);
-    c.font = '13px Georgia'; c.fillStyle = '#20160a'; c.fillText(L(b.name), x, y - 18); c.textAlign = 'left';
-    if (d && d.won) { c.fillStyle = '#e8b830'; c.font = '11px sans-serif'; c.textAlign = 'center'; c.fillText(starStr(d.stars), x, y + 27); c.textAlign = 'left'; }
-    cmapHit.push([x, y, i]);
+    const [x, y] = pts[i]; const d = st.done[b.id], un = unlocked(cp, i);
+    // site ring
+    c.fillStyle = 'rgba(0,0,0,.35)'; c.beginPath(); c.ellipse(x, y + 2, 17, 7, 0, 0, 7); c.fill();
+    c.strokeStyle = d ? (d.won ? '#f0c850' : '#c04030') : un ? '#7af07a' : '#8a8070'; c.lineWidth = 2; c.beginPath(); c.ellipse(x, y + 1, 16, 6.5, 0, 0, 7); c.stroke();
+    if (d) c.drawImage(bannerSprite(d.won ? fP : fE, !d.won), x - 6, y - 25, 18, 26);
+    else if (un) c.drawImage(heroSprite(cp.flagP[0], fP, frame), x - 24, y - 56, 48, 61);
+    else { c.globalAlpha = .85; c.drawImage(tentSprite(), x - 16, y - 21, 32, 25); c.globalAlpha = 1; }
+    // number shield
+    const bx = x + 15, by = y - 4; c.beginPath(); c.moveTo(bx - 8, by - 8); c.lineTo(bx + 8, by - 8); c.lineTo(bx + 8, by + 2); c.lineTo(bx, by + 9); c.lineTo(bx - 8, by + 2); c.closePath();
+    const sg = c.createLinearGradient(0, by - 8, 0, by + 9); sg.addColorStop(0, un ? '#6a4ab0' : '#5a5248'); sg.addColorStop(1, un ? '#2a1a60' : '#2a2620'); c.fillStyle = sg; c.fill(); c.strokeStyle = '#e0b848'; c.lineWidth = 1.4; c.stroke();
+    c.fillStyle = '#fff4d0'; c.font = 'bold 11px Georgia,serif'; c.textAlign = 'center'; c.fillText(i + 1, bx, by + 2.5); c.textAlign = 'left';
+    ribbon(c, L(b.name), x, y + (un && !d ? -66 : -38), 13, un && !d);
+    if (d && d.won) { c.font = '12px sans-serif'; c.textAlign = 'center'; c.fillStyle = '#000'; c.fillText(starStr(d.stars), x + 1, y + 21); c.fillStyle = '#ffd040'; c.fillText(starStr(d.stars), x, y + 20); c.textAlign = 'left'; }
+    cmapHit.push([x, y - 10, i]);
   });
   // side list
   $('cmSide').innerHTML = `<div style="opacity:.85;margin-bottom:6px">${L(cp.intro)}</div>` + cp.battles.map((b, i) => {
@@ -136,7 +211,7 @@ function drawCmap() {
     return `<div class="bl ${un ? '' : 'lock'} ${nx ? 'next' : ''}" data-i="${i}"><b>${i + 1}. ${b.legend ? '☠ ' : ''}${esc(L(b.name))}</b> ${d ? (d.won ? `<span class="stars">${starStr(d.stars)}</span>` : '✗') : ''}<div class="d">${dateStr(b.date)}${un ? '' : ' · ' + T('locked')}</div></div>`;
   }).join('') + (cp.battles.every(b => st.done[b.id]) ? `<div class="hist"><b>${T('campaignEnd')}</b><br>${L(cp.outro)}</div>` : '');
   $('cmSide').querySelectorAll('.bl').forEach(e => e.onclick = () => { const i = +e.dataset.i; if (unlocked(cp, i)) openBrief(i); });
-  cv.onclick = e => { const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; for (const [hx, hy, i] of cmapHit) if (Math.hypot(hx - x, hy - y) < 22 && unlocked(cp, i)) { openBrief(i); return; } };
+  cv.onclick = e => { const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; for (const [hx, hy, i] of cmapHit) if (Math.hypot(hx - x, hy - y) < 28 && unlocked(cp, i)) { openBrief(i); return; } };
 }
 $('cmCamp').onclick = () => show('camp');
 window.addEventListener('resize', () => { const cur = stack[stack.length - 1]; if (cur === 'cmap' || cur === 'menu') show(cur, false); });
@@ -162,12 +237,13 @@ function drawCamp() {
 
 // ---------- briefing ----------
 function objLabel(o) { return { rout: T('objRout'), guns: T('objGuns'), capture: T('objCapture'), hold: T('objHold') + ` (${fmtT(o.time)})`, escape: T('objEscape') }[o.type] + (o.limit ? ` · ${T('timeLeft')}: ${fmtT(o.limit)}` : ''); }
+let BR_ERA = 1800;
 function forceList(list, extra) {
-  const g = {}; for (const s of list) { const k = s[0], o = s[3] || {}; const key = o.name ? L(o.name) + ' — ' + L(U[k].n) : L(U[k].n); g[key] = g[key] || { n: 0, men: 0, icon: CLS_ICON[U[k].cls] }; g[key].n++; g[key].men += o.men || U[k].men; }
-  return Object.entries(g).map(([k, v]) => `${v.icon} ${v.n > 1 ? v.n + '× ' : ''}${esc(k)} <span style="opacity:.65">(${v.men})</span>`).join('<br>') + (extra || '');
+  const g = {}; for (const s of list) { const k = s[0], o = s[3] || {}; const key = o.name ? L(o.name) + ' — ' + L(U[k].n) : L(U[k].n); g[key] = g[key] || { n: 0, men: 0, icon: unitPortrait(k, U[k], BR_ERA) }; g[key].n++; g[key].men += o.men || U[k].men; }
+  return Object.entries(g).map(([k, v]) => `<div class="fu"><img src="${v.icon}" alt=""><span>${v.n > 1 ? v.n + '× ' : ''}${esc(k)} <span style="opacity:.65">(${v.men})</span></span></div>`).join('') + (extra || '');
 }
 function openBrief(i) {
-  const cp = CUR, b = cp.battles[i], st = cs(cp); CB = i;
+  const cp = CUR, b = cp.battles[i], st = cs(cp); CB = i; BR_ERA = +b.date.slice(0, 4);
   $('brTitle').textContent = `${i + 1}. ${L(b.name)}`; $('brDate').textContent = dateStr(b.date) + (b.place ? ' · ' + L(b.place) : '');
   $('brTxt').innerHTML = `<p>${L(b.brief)}</p>`;
   $('brObj').innerHTML = `<b>${T('objective')}:</b> ${objLabel(b.obj || { type: 'rout' })}` + (b.legend ? `<div style="color:#ff8a70;margin-top:6px">${T('legend')}</div>` : '');
